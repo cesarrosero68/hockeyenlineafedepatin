@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { Star, Target, Crosshair, Shield } from "lucide-react";
 import { useTournament } from "@/contexts/TournamentContext";
+import TeamShield from "@/components/home/TeamShield";
 
 export default function Stats() {
   const { viewedTournamentId } = useTournament();
@@ -98,7 +99,7 @@ export default function Stats() {
       if (categoryIds.length === 0) return [];
       let q: any = supabase
         .from("teams")
-        .select("id, name, category_id, clubs(name)")
+        .select("id, name, category_id, logo_url, clubs(name, logo_url)")
         .in("category_id", categoryIds);
       if (viewedTournamentId) q = q.eq("tournament_id", viewedTournamentId);
       const { data } = await q;
@@ -198,7 +199,7 @@ export default function Stats() {
       if (teamIds.length === 0) return [];
       const { data } = await supabase
         .from("teams")
-        .select("id, name, club_id, clubs(name)")
+        .select("id, name, club_id, logo_url, clubs(name, logo_url)")
         .in("id", teamIds);
       return data ?? [];
     },
@@ -207,9 +208,9 @@ export default function Stats() {
   });
 
   const teamsMap = useMemo(() => {
-    const map: Record<string, { teamName: string; clubName: string }> = {};
+    const map: Record<string, { teamName: string; clubName: string; logo: string | null }> = {};
     teams.forEach((t: any) => {
-      map[t.id] = { teamName: t.name, clubName: t.clubs?.name ?? "" };
+      map[t.id] = { teamName: t.name, clubName: t.clubs?.name ?? "", logo: t.logo_url ?? t.clubs?.logo_url ?? null };
     });
     return map;
   }, [teams]);
@@ -256,6 +257,8 @@ export default function Stats() {
         jersey: p?.jersey_number ?? 0,
         name: p ? `${p.first_name} ${p.last_name}` : "Jugador",
         clubName: team?.clubName || team?.teamName || "",
+        teamName: team?.teamName || "",
+        logo: team?.logo ?? null,
         goals,
         assists,
         points: goals + assists,
@@ -319,6 +322,7 @@ export default function Stats() {
         teamId: t.id,
         teamName: t.name,
         clubName: t.clubs?.name ?? "",
+        logo: t.logo_url ?? t.clubs?.logo_url ?? null,
         goalsAgainst: goalsAgainst[t.id] ?? 0,
         goalkeepers: gkByTeam[t.id] ?? [],
       }))
@@ -454,13 +458,18 @@ function StatsTable({ title, data, sortBy }: { title: string; data: any[]; sortB
               <tr key={i} className="border-b last:border-0">
                 <td className="py-2 px-1 text-muted-foreground">{s.rank}</td>
                 <td className="py-2 px-1">
-                  <div className="font-medium">
-                    {s.jersey ? `#${s.jersey} ` : ""}
-                    {s.name}
+                  <div className="flex items-center gap-2">
+                    <TeamShield name={s.teamName || s.clubName} logo={s.logo} />
+                    <div className="min-w-0">
+                      <div className="font-medium">
+                        {s.jersey ? `#${s.jersey} ` : ""}
+                        {s.name}
+                      </div>
+                      {s.clubName && (
+                        <div className="text-xs text-muted-foreground">{s.clubName}</div>
+                      )}
+                    </div>
                   </div>
-                  {s.clubName && (
-                    <div className="text-xs text-muted-foreground">{s.clubName}</div>
-                  )}
                 </td>
                 <td className={`text-center py-2 px-1 ${sortBy === "goals" ? "font-bold" : ""}`}>{s.goals}</td>
                 <td className={`text-center py-2 px-1 ${sortBy === "assists" ? "font-bold" : ""}`}>{s.assists}</td>
@@ -503,6 +512,9 @@ function VallaTable({ data }: { data: any[] }) {
               <tr key={t.teamId} className="border-b last:border-0 align-top">
                 <td className="py-2 px-1 text-muted-foreground">{i + 1}</td>
                 <td className="py-2 px-1">
+                  <div className="flex items-start gap-2">
+                  <TeamShield name={t.teamName} logo={t.logo} />
+                  <div className="min-w-0">
                   <div className="font-medium">{t.teamName}</div>
                   {t.clubName && t.clubName !== t.teamName && (
                     <div className="text-xs text-muted-foreground">{t.clubName}</div>
@@ -517,6 +529,8 @@ function VallaTable({ data }: { data: any[] }) {
                       ))}
                     </div>
                   )}
+                  </div>
+                  </div>
                 </td>
                 <td className="text-center py-2 px-1 font-bold">{t.goalsAgainst}</td>
               </tr>
