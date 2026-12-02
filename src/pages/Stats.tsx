@@ -6,24 +6,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Star, Target, Crosshair, Shield } from "lucide-react";
 import { useTournament } from "@/contexts/TournamentContext";
-import TeamShield from "@/components/home/TeamShield";
-
-const MEDAL = ["bg-yellow-500", "bg-slate-400", "bg-amber-700"];
-function Pos({ n }: { n: number }) {
-  return n <= 3 ? (
-    <span className={`inline-grid h-6 w-6 place-items-center rounded-full text-xs font-bold text-white ${MEDAL[n - 1]}`}>{n}</span>
-  ) : (
-    <span className="inline-grid h-6 w-6 place-items-center text-xs text-muted-foreground">{n}</span>
-  );
-}
-
-// Fase regular vs. fases finales (semifinal, final, tercer puesto, definición de puestos, etc.)
-const isFinalPhase = (e: any) => {
-  const m = Array.isArray(e?.matches) ? e.matches[0] : e?.matches;
-  return !!m?.phase && m.phase !== "regular";
-};
 
 export default function Stats() {
   const { viewedTournamentId } = useTournament();
@@ -70,7 +61,7 @@ export default function Stats() {
 
       let q: any = supabase
         .from("goal_events")
-        .select("scorer_player_id, assist_player_id, team_id, match_id, matches!inner(category_id, status, tournament_id, phase)")
+        .select("scorer_player_id, assist_player_id, team_id, match_id, matches!inner(category_id, status, tournament_id)")
         .in("matches.category_id", categoryIds);
       if (viewedTournamentId) q = q.eq("matches.tournament_id", viewedTournamentId);
       const { data } = await q;
@@ -107,7 +98,7 @@ export default function Stats() {
       if (categoryIds.length === 0) return [];
       let q: any = supabase
         .from("teams")
-        .select("id, name, category_id, logo_url, clubs(name, logo_url)")
+        .select("id, name, category_id, clubs(name)")
         .in("category_id", categoryIds);
       if (viewedTournamentId) q = q.eq("tournament_id", viewedTournamentId);
       const { data } = await q;
@@ -207,7 +198,7 @@ export default function Stats() {
       if (teamIds.length === 0) return [];
       const { data } = await supabase
         .from("teams")
-        .select("id, name, club_id, logo_url, clubs(name, logo_url)")
+        .select("id, name, club_id, clubs(name)")
         .in("id", teamIds);
       return data ?? [];
     },
@@ -216,43 +207,31 @@ export default function Stats() {
   });
 
   const teamsMap = useMemo(() => {
-    const map: Record<string, { teamName: string; clubName: string; logo: string | null }> = {};
+    const map: Record<string, { teamName: string; clubName: string }> = {};
     teams.forEach((t: any) => {
-      map[t.id] = { teamName: t.name, clubName: t.clubs?.name ?? "", logo: t.logo_url ?? t.clubs?.logo_url ?? null };
+      map[t.id] = { teamName: t.name, clubName: t.clubs?.name ?? "" };
     });
     return map;
   }, [teams]);
 
   // Compute stats per category + track player→team mapping
   const statsByCategory = useMemo(() => {
-    const result: Record<
-      string,
-      {
-        goals: Record<string, number>;
-        assists: Record<string, number>;
-        goalsFin: Record<string, number>;
-        assistsFin: Record<string, number>;
-        playerTeam: Record<string, string>;
-      }
-    > = {};
+    const result: Record<string, { goals: Record<string, number>; assists: Record<string, number>; playerTeam: Record<string, string> }> = {};
 
     categories.forEach((c) => {
-      result[c.id] = { goals: {}, assists: {}, goalsFin: {}, assistsFin: {}, playerTeam: {} };
+      result[c.id] = { goals: {}, assists: {}, playerTeam: {} };
     });
 
     goalEvents.forEach((e: any) => {
       const catId = e.matches?.category_id;
       if (!catId || !result[catId]) return;
 
-      const fin = isFinalPhase(e);
       if (e.scorer_player_id) {
         result[catId].goals[e.scorer_player_id] = (result[catId].goals[e.scorer_player_id] || 0) + 1;
-        if (fin) result[catId].goalsFin[e.scorer_player_id] = (result[catId].goalsFin[e.scorer_player_id] || 0) + 1;
         if (e.team_id) result[catId].playerTeam[e.scorer_player_id] = e.team_id;
       }
       if (e.assist_player_id) {
         result[catId].assists[e.assist_player_id] = (result[catId].assists[e.assist_player_id] || 0) + 1;
-        if (fin) result[catId].assistsFin[e.assist_player_id] = (result[catId].assistsFin[e.assist_player_id] || 0) + 1;
         if (e.team_id) result[catId].playerTeam[e.assist_player_id] = e.team_id;
       }
     });
@@ -270,8 +249,6 @@ export default function Stats() {
       const p = playersMap[pid];
       const goals = catStats.goals[pid] || 0;
       const assists = catStats.assists[pid] || 0;
-      const goalsFin = catStats.goalsFin[pid] || 0;
-      const assistsFin = catStats.assistsFin[pid] || 0;
       const teamId = catStats.playerTeam[pid];
       const team = teamId ? teamsMap[teamId] : undefined;
       return {
@@ -279,17 +256,9 @@ export default function Stats() {
         jersey: p?.jersey_number ?? 0,
         name: p ? `${p.first_name} ${p.last_name}` : "Jugador",
         clubName: team?.clubName || team?.teamName || "",
-        teamName: team?.teamName || "",
-        logo: team?.logo ?? null,
         goals,
         assists,
-        goalsFin,
-        assistsFin,
-        goalsReg: goals - goalsFin,
-        assistsReg: assists - assistsFin,
         points: goals + assists,
-        pointsFin: goalsFin + assistsFin,
-        pointsReg: goals + assists - goalsFin - assistsFin,
       };
     });
 
@@ -314,12 +283,7 @@ export default function Stats() {
 
     // Count goals against each team
     const goalsAgainst: Record<string, number> = {};
-    const goalsAgainstFin: Record<string, number> = {};
-    teamsInCat.forEach((t: any) => {
-      goalsAgainst[t.id] = 0;
-      goalsAgainstFin[t.id] = 0;
-    });
-    const finGoal = (e: any) => isFinalPhase(e);
+    teamsInCat.forEach((t: any) => (goalsAgainst[t.id] = 0));
 
     goalEvents.forEach((e: any) => {
       const teamsInMatch = matchTeamsByMatch[e.match_id];
@@ -328,7 +292,6 @@ export default function Stats() {
       teamsInMatch.forEach((tid) => {
         if (tid !== e.team_id && teamIdSet.has(tid)) {
           goalsAgainst[tid] = (goalsAgainst[tid] ?? 0) + 1;
-          if (finGoal(e)) goalsAgainstFin[tid] = (goalsAgainstFin[tid] ?? 0) + 1;
         }
       });
     });
@@ -345,15 +308,18 @@ export default function Stats() {
     });
     Object.values(gkByTeam).forEach((arr) => arr.sort((a, b) => a.jersey - b.jersey));
 
+    // Solo equipos que participaron (al menos 1 partido cerrado). Evita mostrar equipos
+    // inscritos que no jugaron (ej. Stunder, Graco) con 0 goles en contra.
+    const playedTeamIds = new Set<string>();
+    Object.values(matchTeamsByMatch).forEach((ids) => ids.forEach((id) => playedTeamIds.add(id)));
+
     return teamsInCat
+      .filter((t: any) => playedTeamIds.has(t.id))
       .map((t: any) => ({
         teamId: t.id,
         teamName: t.name,
         clubName: t.clubs?.name ?? "",
-        logo: t.logo_url ?? t.clubs?.logo_url ?? null,
         goalsAgainst: goalsAgainst[t.id] ?? 0,
-        goalsAgainstFin: goalsAgainstFin[t.id] ?? 0,
-        goalsAgainstReg: (goalsAgainst[t.id] ?? 0) - (goalsAgainstFin[t.id] ?? 0),
         goalkeepers: gkByTeam[t.id] ?? [],
       }))
       .sort((a, b) => a.goalsAgainst - b.goalsAgainst || a.teamName.localeCompare(b.teamName));
@@ -377,20 +343,21 @@ export default function Stats() {
       <PageHero icon={Star} title="Estadísticas" subtitle="Líderes del torneo" />
       <div className="container py-6 space-y-6">
 
-      {/* Division selector (mismo formato que Posiciones) */}
-      <Tabs value={activeDivisionId} onValueChange={setSelectedDivision}>
-        <TabsList className="flex-wrap h-auto gap-1">
-          {divisions.map((d: any) => (
-            <TabsTrigger
-              key={d.id}
-              value={d.id}
-              className="text-xs sm:text-sm data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow"
-            >
-              {d.name}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      {/* Division selector */}
+      <div className="max-w-xs">
+        <Select value={activeDivisionId} onValueChange={setSelectedDivision}>
+          <SelectTrigger>
+            <SelectValue placeholder="Seleccionar División" />
+          </SelectTrigger>
+          <SelectContent>
+            {divisions.map((d: any) => (
+              <SelectItem key={d.id} value={d.id}>
+                {d.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
       {/* Category sections */}
       {categories.map((cat: any) => {
@@ -398,18 +365,18 @@ export default function Stats() {
         const hasData = leaderboard.length > 0;
 
         return (
-          <Card key={cat.id} className="rounded-2xl shadow-sm overflow-hidden">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base font-display uppercase">{cat.name}</CardTitle>
-            </CardHeader>
-            <CardContent>
+          <div key={cat.id} className="space-y-3">
+            <h2 className="text-xl font-display font-bold uppercase">{cat.name}</h2>
+
             {!hasData ? (
-              <p className="text-sm text-muted-foreground py-4 text-center">
-                Sin estadísticas registradas aún
-              </p>
+              <Card>
+                <CardContent className="py-6 text-center text-muted-foreground text-sm">
+                  Sin estadísticas registradas aún
+                </CardContent>
+              </Card>
             ) : (
               <Tabs defaultValue="points">
-                <TabsList className="flex-wrap h-auto gap-1 mb-3">
+                <TabsList>
                   <TabsTrigger value="points" className="flex items-center gap-1 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow">
                     <Star className="h-4 w-4" /> Puntos
                   </TabsTrigger>
@@ -457,8 +424,7 @@ export default function Stats() {
                 </TabsContent>
               </Tabs>
             )}
-            </CardContent>
-          </Card>
+          </div>
         );
       })}
       </div>
@@ -466,121 +432,98 @@ export default function Stats() {
   );
 }
 
-// Columnas según la pestaña. "Reg." = fase regular, "Fin." = fases finales (semis, final, 3.º puesto, definición de puestos).
-const STAT_COLS: Record<string, { key: string; label: string; title: string; bold?: boolean }[]> = {
-  points: [
-    { key: "goals", label: "G", title: "Goles" },
-    { key: "assists", label: "A", title: "Asistencias" },
-    { key: "points", label: "Pts", title: "Puntos totales", bold: true },
-    { key: "pointsFin", label: "Fin.", title: "Puntos en fases finales" },
-  ],
-  goals: [
-    { key: "goalsReg", label: "Reg.", title: "Goles en fase regular" },
-    { key: "goalsFin", label: "Fin.", title: "Goles en fases finales" },
-    { key: "goals", label: "G", title: "Goles totales", bold: true },
-  ],
-  assists: [
-    { key: "assistsReg", label: "Reg.", title: "Asistencias en fase regular" },
-    { key: "assistsFin", label: "Fin.", title: "Asistencias en fases finales" },
-    { key: "assists", label: "A", title: "Asistencias totales", bold: true },
-  ],
-};
-
 function StatsTable({ title, data, sortBy }: { title: string; data: any[]; sortBy: string }) {
-  const cols = STAT_COLS[sortBy] ?? STAT_COLS.points;
   return (
-    <div className="overflow-x-auto">
-      <h3 className="text-xs font-display uppercase font-bold mb-2">{title}</h3>
-      <table className="w-full text-sm sm:text-base">
-        <thead>
-          <tr className="border-b text-muted-foreground text-xs">
-            <th className="text-left py-2 px-1">#</th>
-            <th className="text-left py-2 px-1">Jugador</th>
-            {cols.map((c) => (
-              <th key={c.key} title={c.title} className={`text-center py-2 px-1 ${c.bold ? "font-bold" : ""}`}>
-                {c.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.slice(0, 20).map((s: any, i: number) => (
-            <tr key={i} className="border-b last:border-0">
-              <td className="py-2.5 px-1"><Pos n={s.rank} /></td>
-              <td className="py-2.5 px-1">
-                <span className="flex items-center gap-2">
-                  <TeamShield name={s.teamName || s.clubName} logo={s.logo} />
-                  <span>
-                    <span className="block font-semibold">
-                      {s.jersey ? `#${s.jersey} ` : ""}
-                      {s.name}
-                    </span>
-                    {s.clubName && <span className="block text-xs text-muted-foreground">{s.clubName}</span>}
-                  </span>
-                </span>
-              </td>
-              {cols.map((c) => (
-                <td key={c.key} className={`text-center py-2 px-1 ${c.bold ? "font-bold" : ""}`}>
-                  {s[c.key]}
-                </td>
-              ))}
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm font-display uppercase">{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-muted-foreground text-xs">
+              <th className="text-left py-2 px-1">#</th>
+              <th className="text-left py-2 px-1">Jugador</th>
+              <th className={`text-center py-2 px-1 ${sortBy === "goals" ? "font-bold" : ""}`}>G</th>
+              <th className={`text-center py-2 px-1 ${sortBy === "assists" ? "font-bold" : ""}`}>A</th>
+              <th className={`text-center py-2 px-1 ${sortBy === "points" ? "font-bold" : ""}`}>Pts</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {data.slice(0, 20).map((s: any, i: number) => (
+              <tr key={i} className="border-b last:border-0">
+                <td className="py-2 px-1 text-muted-foreground">{s.rank}</td>
+                <td className="py-2 px-1">
+                  <div className="font-medium">
+                    {s.jersey ? `#${s.jersey} ` : ""}
+                    {s.name}
+                  </div>
+                  {s.clubName && (
+                    <div className="text-xs text-muted-foreground">{s.clubName}</div>
+                  )}
+                </td>
+                <td className={`text-center py-2 px-1 ${sortBy === "goals" ? "font-bold" : ""}`}>{s.goals}</td>
+                <td className={`text-center py-2 px-1 ${sortBy === "assists" ? "font-bold" : ""}`}>{s.assists}</td>
+                <td className={`text-center py-2 px-1 ${sortBy === "points" ? "font-bold" : ""}`}>{s.points}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CardContent>
+    </Card>
   );
 }
 
 function VallaTable({ data }: { data: any[] }) {
   if (data.length === 0) {
-    return <p className="text-sm text-muted-foreground py-4 text-center">Sin datos registrados aún</p>;
+    return (
+      <Card>
+        <CardContent className="py-6 text-center text-muted-foreground text-sm">
+          Sin datos registrados aún
+        </CardContent>
+      </Card>
+    );
   }
   return (
-    <div className="overflow-x-auto">
-      <h3 className="text-xs font-display uppercase font-bold mb-2">Valla Menos Vencida</h3>
-      <table className="w-full text-sm sm:text-base">
-        <thead>
-          <tr className="border-b text-muted-foreground text-xs">
-            <th className="text-left py-2 px-1 w-10">#</th>
-            <th className="text-left py-2 px-1">Equipo</th>
-            <th className="text-center py-2 px-1 w-12" title="Goles en contra en fase regular">Reg.</th>
-            <th className="text-center py-2 px-1 w-12" title="Goles en contra en fases finales">Fin.</th>
-            <th className="text-center py-2 px-1 font-bold w-14" title="Goles en contra totales">GC</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.map((t: any, i: number) => (
-            <tr key={t.teamId} className="border-b last:border-0 align-top">
-              <td className="py-2.5 px-1"><Pos n={i + 1} /></td>
-              <td className="py-2.5 px-1">
-                <span className="flex items-start gap-2">
-                  <TeamShield name={t.teamName} logo={t.logo} />
-                  <span>
-                    <span className="block font-semibold">{t.teamName}</span>
-                    {t.clubName && t.clubName !== t.teamName && (
-                      <span className="block text-xs text-muted-foreground">{t.clubName}</span>
-                    )}
-                    {t.goalkeepers.length > 0 && (
-                      <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
-                        {t.goalkeepers.map((gk: any, idx: number) => (
-                          <span key={idx} className="text-xs text-muted-foreground">
-                            {gk.jersey ? `#${gk.jersey} ` : ""}
-                            {gk.name}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                  </span>
-                </span>
-              </td>
-              <td className="text-center py-2.5 px-1">{t.goalsAgainstReg}</td>
-              <td className="text-center py-2.5 px-1">{t.goalsAgainstFin > 0 ? t.goalsAgainstFin : "—"}</td>
-              <td className="text-center py-2.5 px-1 font-bold">{t.goalsAgainst}</td>
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm font-display uppercase">Valla Menos Vencida</CardTitle>
+      </CardHeader>
+      <CardContent className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-muted-foreground text-xs">
+              <th className="text-left py-2 px-1 w-10">#</th>
+              <th className="text-left py-2 px-1">Equipo</th>
+              <th className="text-center py-2 px-1 font-bold w-16">GC</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {data.map((t: any, i: number) => (
+              <tr key={t.teamId} className="border-b last:border-0 align-top">
+                <td className="py-2 px-1 text-muted-foreground">{i + 1}</td>
+                <td className="py-2 px-1">
+                  <div className="font-medium">{t.teamName}</div>
+                  {t.clubName && t.clubName !== t.teamName && (
+                    <div className="text-xs text-muted-foreground">{t.clubName}</div>
+                  )}
+                  {t.goalkeepers.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                      {t.goalkeepers.map((gk: any, idx: number) => (
+                        <span key={idx} className="text-xs text-muted-foreground">
+                          {gk.jersey ? `#${gk.jersey} ` : ""}
+                          {gk.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </td>
+                <td className="text-center py-2 px-1 font-bold">{t.goalsAgainst}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CardContent>
+    </Card>
   );
 }
