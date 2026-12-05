@@ -5,16 +5,23 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ListOrdered } from "lucide-react";
+import { ListOrdered, Crown } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useTournament } from "@/contexts/TournamentContext";
 
-const MEDAL = ["bg-yellow-500", "bg-slate-400", "bg-amber-700"];
-function Pos({ n }: { n: number | null }) {
-  if (n == null) return <span className="inline-grid h-6 w-6 place-items-center text-xs text-muted-foreground">–</span>;
+const MEDAL_BG = ["bg-yellow-500", "bg-slate-400", "bg-amber-700"];
+const ROW_STYLE = [
+  "border-yellow-400/70 bg-gradient-to-r from-yellow-100/80 via-yellow-50/40 to-transparent dark:from-yellow-500/15 dark:via-yellow-500/5",
+  "border-slate-300 bg-gradient-to-r from-slate-100/90 via-slate-50/40 to-transparent dark:from-slate-400/15 dark:via-slate-400/5",
+  "border-amber-600/40 bg-gradient-to-r from-amber-100/70 via-amber-50/30 to-transparent dark:from-amber-600/15 dark:via-amber-600/5",
+];
+function RankBadge({ n }: { n: number | null }) {
+  if (n == null)
+    return <span className="inline-grid h-10 w-10 shrink-0 place-items-center rounded-full bg-muted text-lg text-muted-foreground">–</span>;
   return n <= 3 ? (
-    <span className={`inline-grid h-6 w-6 place-items-center rounded-full text-xs font-bold text-white ${MEDAL[n - 1]}`}>{n}</span>
+    <span className={`inline-grid h-10 w-10 shrink-0 place-items-center rounded-full font-display text-lg font-bold text-white shadow ${MEDAL_BG[n - 1]}`}>{n}</span>
   ) : (
-    <span className="inline-grid h-6 w-6 place-items-center text-xs text-muted-foreground">{n}</span>
+    <span className="inline-grid h-10 w-10 shrink-0 place-items-center rounded-full bg-muted font-display text-lg font-bold text-muted-foreground">{n}</span>
   );
 }
 
@@ -225,25 +232,45 @@ export default function FinalStandings() {
                       <CardHeader className="pb-2">
                         <CardTitle className="text-base font-display uppercase">{cat.name}</CardTitle>
                       </CardHeader>
-                      <CardContent className="overflow-x-auto">
-                        <table className="w-full text-sm sm:text-base">
-                          <thead>
-                            <tr className="border-b text-muted-foreground text-xs">
-                              <th className="text-left py-2 px-1">#</th>
-                              <th className="text-left py-2 px-1">Equipo</th>
-                              <th className="text-left py-2 px-1">Definido en</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((r) => (
-                              <tr key={r.id} className="border-b last:border-0">
-                                <td className="py-2.5 px-1"><Pos n={r.rank} /></td>
-                                <td className="py-2.5 px-1 font-semibold"><span className="flex items-center gap-2"><TeamShield name={r.name} logo={r.logo} />{r.name}</span></td>
-                                <td className="py-2 px-1 text-muted-foreground text-xs sm:text-sm">{r.how}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                      <CardContent>
+                        <ul className="space-y-2">
+                          {rows.map((r) => {
+                            const top = r.rank != null && r.rank <= 3;
+                            const tag =
+                              r.rank == null ? r.how
+                              : r.rank === 1 && r.how === "Final" ? "Campeón"
+                              : r.rank === 2 && r.how === "Final" ? "Subcampeón"
+                              : r.rank === 3 ? "Tercer lugar"
+                              : null;
+                            return (
+                              <li
+                                key={r.id}
+                                className={cn(
+                                  "flex items-center gap-3 sm:gap-4 rounded-xl border px-3 py-2.5 sm:px-4 sm:py-3",
+                                  top ? ROW_STYLE[(r.rank as number) - 1] : "bg-card/60"
+                                )}
+                              >
+                                <RankBadge n={r.rank} />
+                                <TeamShield
+                                  name={r.name}
+                                  logo={r.logo}
+                                  className={top ? "h-20 w-20 sm:h-24 sm:w-24 text-2xl" : "h-16 w-16 sm:h-20 sm:w-20 text-xl"}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className={cn("font-display font-bold uppercase leading-tight tracking-tight", top ? "text-lg sm:text-2xl" : "text-base sm:text-xl")}>
+                                    {r.name}
+                                  </div>
+                                  {tag && (
+                                    <div className={cn("mt-0.5 flex items-center gap-1 text-xs sm:text-sm font-medium", r.rank === 1 ? "text-yellow-700 dark:text-yellow-400" : "text-muted-foreground")}>
+                                      {r.rank === 1 && <Crown className="h-4 w-4" />}
+                                      {tag}
+                                    </div>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
                       </CardContent>
                     </Card>
                   );
