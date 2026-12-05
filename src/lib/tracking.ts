@@ -13,6 +13,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/stats": "Estadísticas",
   "/fair-play": "Fair Play",
   "/podium": "Podio",
+  "/final-standings": "Posiciones finales",
   "/editions": "Ediciones",
 };
 
