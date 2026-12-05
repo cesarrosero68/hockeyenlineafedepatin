@@ -1,5 +1,6 @@
 import Seo from "@/components/Seo";
 import PageHero from "@/components/PageHero";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,6 +8,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Shield } from "lucide-react";
 import { useTournament } from "@/contexts/TournamentContext";
 import TeamShield from "@/components/home/TeamShield";
+
+// Partido extra de Sub-8 (4° vs 5°, 22 nov): no cuenta en estadísticas generales.
+const EXCLUDED_MATCH_IDS = new Set<string>(["88f2dd0d-1847-4d5c-a773-f710e8965dff"]);
 
 const MEDAL = ["bg-yellow-500", "bg-slate-400", "bg-amber-700"];
 function Pos({ n }: { n: number }) {
@@ -60,30 +64,12 @@ export default function FairPlay() {
     },
   });
 
-  // La tabla resumen guarda los minutos redondeados (1:30 queda en 2).
-  // Por eso se suman aquí los minutos reales de cada sanción, por equipo.
-  const { data: exactMinutes = {} } = useQuery({
-    queryKey: ["fair-play-exact", viewedTournamentId],
-    queryFn: async () => {
-      const totals: Record<string, number> = {};
-      const PAGE = 1000;
-      for (let from = 0; ; from += PAGE) {
-        let q: any = supabase.from("penalties").select("team_id, penalty_minutes").range(from, from + PAGE - 1);
-        if (viewedTournamentId) q = q.eq("tournament_id", viewedTournamentId);
-        const { data } = await q;
-        (data ?? []).forEach((r: any) => {
-          totals[r.team_id] = (totals[r.team_id] ?? 0) + Number(r.penalty_minutes ?? 0);
-        });
-        if (!data || data.length < PAGE) break;
-      }
-      return totals;
-    },
-  });
-  // Partidos jugados por equipo (partidos cerrados o bloqueados del torneo).
-  const { data: playedByTeam = {} } = useQuery({
+  // Partidos que cuentan: cerrados o bloqueados, sin los partidos excluidos de las estadísticas generales.
+  const { data: played } = useQuery({
     queryKey: ["fair-play-played", viewedTournamentId],
     queryFn: async () => {
       const counts: Record<string, number> = {};
+      const validIds: string[] = [];
       const PAGE = 1000;
       for (let from = 0; ; from += PAGE) {
         let q: any = supabase
@@ -93,17 +79,50 @@ export default function FairPlay() {
           .range(from, from + PAGE - 1);
         if (viewedTournamentId) q = q.eq("tournament_id", viewedTournamentId);
         const { data } = await q;
-        (data ?? []).forEach((m: any) =>
+        (data ?? []).forEach((m: any) => {
+          if (EXCLUDED_MATCH_IDS.has(m.id)) return;
+          validIds.push(m.id);
           (m.match_teams ?? []).forEach((mt: any) => {
             counts[mt.team_id] = (counts[mt.team_id] ?? 0) + 1;
-          })
-        );
+          });
+        });
         if (!data || data.length < PAGE) break;
       }
-      return counts;
+      return { counts, validIds: new Set<string>(validIds) };
     },
   });
-  const minsOf = (f: any): number => exactMinutes[f.team_id] ?? Number(f.total_penalty_minutes ?? 0);
+  const playedByTeam: Record<string, number> = played?.counts ?? {};
+
+  // Sanciones reales (tabla penalties), solo de los partidos que cuentan.
+  // Penalidades y minutos salen de la MISMA fuente para que siempre cuadren.
+  const { data: penaltyRows = [] } = useQuery({
+    queryKey: ["fair-play-penalties", viewedTournamentId],
+    queryFn: async () => {
+      const rows: any[] = [];
+      const PAGE = 1000;
+      for (let from = 0; ; from += PAGE) {
+        let q: any = supabase.from("penalties").select("team_id, match_id, penalty_minutes").range(from, from + PAGE - 1);
+        if (viewedTournamentId) q = q.eq("tournament_id", viewedTournamentId);
+        const { data } = await q;
+        rows.push(...(data ?? []));
+        if (!data || data.length < PAGE) break;
+      }
+      return rows;
+    },
+  });
+  const totalsByTeam = useMemo(() => {
+    const t: Record<string, { count: number; mins: number }> = {};
+    if (!played) return t;
+    penaltyRows.forEach((r: any) => {
+      if (!played.validIds.has(r.match_id)) return;
+      const x = (t[r.team_id] ??= { count: 0, mins: 0 });
+      x.count += 1;
+      x.mins += Number(r.penalty_minutes ?? 0);
+    });
+    return t;
+  }, [penaltyRows, played]);
+  const minsOf = (f: any): number => totalsByTeam[f.team_id]?.mins ?? 0;
+  const countOf = (f: any): number => totalsByTeam[f.team_id]?.count ?? 0;
 
   if (isLoading) {
     return (
@@ -147,7 +166,7 @@ export default function FairPlay() {
                 {divCategories.map((cat: any) => {
                   const catFP = fairPlay
                     .filter((f: any) => f.category_id === cat.id)
-                    .sort((x: any, y: any) => minsOf(x) - minsOf(y) || x.total_penalties - y.total_penalties);
+                    .sort((x: any, y: any) => minsOf(x) - minsOf(y) || countOf(x) - countOf(y));
                   if (catFP.length === 0) return null;
                   return (
                     <Card key={cat.id} className="rounded-2xl shadow-sm overflow-hidden">
@@ -171,7 +190,7 @@ export default function FairPlay() {
                                 <td className="py-2.5 px-1"><Pos n={i + 1} /></td>
                                 <td className="py-2.5 px-1 font-semibold"><span className="flex items-center gap-2"><TeamShield name={f.teams?.name} logo={f.teams?.logo_url ?? f.teams?.clubs?.logo_url} />{f.teams?.name}</span></td>
                                 <td className="text-center py-2 px-1">{playedByTeam[f.team_id] ?? 0}</td>
-                                <td className="text-center py-2 px-1">{f.total_penalties}</td>
+                                <td className="text-center py-2 px-1">{countOf(f)}</td>
                                 <td className="text-center py-2 px-1 tabular-nums">{mmss(minsOf(f))}</td>
                               </tr>
                             ))}
