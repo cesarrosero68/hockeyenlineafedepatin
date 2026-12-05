@@ -51,17 +51,16 @@ export default function FairPlay() {
     staleTime: 5 * 60_000,
   });
 
-  const { data: fairPlay = [], isLoading } = useQuery({
-    queryKey: ["fair-play", viewedTournamentId],
+  // Equipos de la edición (todos los que jugaron aparecen en el ranking, incluso con 0 sanciones).
+  const { data: teamsList = [], isLoading: loadingTeams } = useQuery({
+    queryKey: ["fair-play-teams", viewedTournamentId],
     queryFn: async () => {
-      let q: any = supabase
-        .from("fair_play_aggregate")
-        .select("*, teams!inner(name, logo_url, clubs(logo_url))")
-        .order("total_penalty_minutes", { ascending: true });
+      let q: any = supabase.from("teams").select("id, name, logo_url, category_id, clubs(logo_url)");
       if (viewedTournamentId) q = q.eq("tournament_id", viewedTournamentId);
       const { data } = await q;
       return data ?? [];
     },
+    staleTime: 5 * 60_000,
   });
 
   // Partidos que cuentan: cerrados o bloqueados, sin los partidos excluidos de las estadísticas generales.
@@ -90,8 +89,13 @@ export default function FairPlay() {
       }
       return { counts, validIds: new Set<string>(validIds) };
     },
+    refetchInterval: 60_000,
   });
   const playedByTeam: Record<string, number> = played?.counts ?? {};
+  const isLoading = loadingTeams || !played;
+  const fairPlay: any[] = (teamsList as any[])
+    .filter((t: any) => (playedByTeam[t.id] ?? 0) > 0)
+    .map((t: any) => ({ id: t.id, team_id: t.id, category_id: t.category_id, teams: { name: t.name, logo_url: t.logo_url, clubs: t.clubs } }));
 
   // Sanciones reales (tabla penalties), solo de los partidos que cuentan.
   // Penalidades y minutos salen de la MISMA fuente para que siempre cuadren.
@@ -109,6 +113,7 @@ export default function FairPlay() {
       }
       return rows;
     },
+    refetchInterval: 60_000,
   });
   const totalsByTeam = useMemo(() => {
     const t: Record<string, { count: number; mins: number }> = {};
@@ -166,7 +171,7 @@ export default function FairPlay() {
                 {divCategories.map((cat: any) => {
                   const catFP = fairPlay
                     .filter((f: any) => f.category_id === cat.id)
-                    .sort((x: any, y: any) => minsOf(x) - minsOf(y) || countOf(x) - countOf(y));
+                    .sort((x: any, y: any) => minsOf(x) - minsOf(y) || countOf(x) - countOf(y) || String(x.teams?.name).localeCompare(String(y.teams?.name)));
                   if (catFP.length === 0) return null;
                   return (
                     <Card key={cat.id} className="rounded-2xl shadow-sm overflow-hidden">
