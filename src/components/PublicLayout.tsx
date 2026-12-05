@@ -1,6 +1,6 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { Trophy, Calendar, BarChart3, Shield, Menu, Settings, Award, CalendarDays, Home, TrendingUp, ChevronDown } from "lucide-react";
+import { Trophy, Calendar, BarChart3, ListOrdered, Shield, Menu, Settings, Award, CalendarDays, Home, TrendingUp, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTournament } from "@/contexts/TournamentContext";
 import { pageNameFor, trackPageView } from "@/lib/tracking";
@@ -19,6 +19,7 @@ const statsItems = [
   { to: "/stats", label: "Estadísticas", icon: TrendingUp },
   { to: "/fair-play", label: "Fair Play", icon: Shield },
   { to: "/podium", label: "Podio", icon: Award },
+  { to: "/final-standings", label: "Posiciones finales", icon: ListOrdered },
 ];
 const statsPaths = statsItems.map((i) => i.to);
 
