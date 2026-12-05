@@ -46,6 +46,19 @@ export default function Podium() {
     },
   });
 
+  // Todos los partidos de fases finales (playoff, ranking, semifinal, 3er puesto, final), de cualquier estado.
+  const { data: knockout = [] } = useQuery({
+    queryKey: ["podium-knockout", currentId],
+    queryFn: async () => {
+      let q: any = (supabase.from("matches") as any)
+        .select("id, phase, category_id, status, match_date, tournament_id, match_teams(team_id, is_winner, score_regular, score_extra, teams(name, logo_url, clubs(logo_url)))")
+        .neq("phase", "regular");
+      if (currentId) q = q.eq("tournament_id", currentId);
+      const { data } = await q;
+      return data ?? [];
+    },
+  });
+
   const { data: standings = [] } = useQuery({
     queryKey: ["podium-standings", currentId],
     queryFn: async () => {
@@ -135,6 +148,67 @@ export default function Podium() {
     return { first, second, third, finished: !!first };
   };
 
+  // Posiciones del 4° en adelante, calculadas con los resultados de los partidos (no con la tabla de la fase regular).
+  const getRest = (categoryId: string): { rank: number; team: PodiumTeam }[] => {
+    const all: any[] = (knockout as any[]).filter((m: any) => m.category_id === categoryId);
+    const closed = all.filter((m: any) => ["closed", "locked"].includes(m.status));
+    const out: { rank: number; team: PodiumTeam }[] = [];
+    const used = new Set<string>();
+
+    const fin = closed.find((m: any) => m.phase === "final");
+    if (fin) {
+      const { win, lose } = resolveWinner(fin);
+      if (win) used.add(win.team_id);
+      if (lose) used.add(lose.team_id);
+    }
+    const third = closed.find((m: any) => m.phase === "third_place");
+    if (third) {
+      const { win, lose } = resolveWinner(third);
+      if (win) used.add(win.team_id);
+      if (lose) {
+        used.add(lose.team_id);
+        const t = toTeam(lose.teams);
+        if (t) out.push({ rank: 4, team: t });
+      }
+    }
+
+    // Último partido cerrado de cada equipo (fases finales). Solo cuentan los que terminaron en playoff/ranking.
+    const lastByTeam = new Map<string, any>();
+    [...closed]
+      .sort((a: any, b: any) => +new Date(a.match_date) - +new Date(b.match_date))
+      .forEach((m: any) => (m.match_teams ?? []).forEach((mt: any) => lastByTeam.set(mt.team_id, m)));
+    const candidateMatches = new Map<string, any>();
+    lastByTeam.forEach((m: any, teamId: string) => {
+      if (used.has(teamId)) return;
+      if (m.phase === "ranking" || m.phase === "playoff") candidateMatches.set(m.id, m);
+    });
+    let next = 5;
+    [...candidateMatches.values()]
+      .sort((a: any, b: any) => +new Date(b.match_date) - +new Date(a.match_date))
+      .forEach((m: any) => {
+        const { win, lose } = resolveWinner(m);
+        [win, lose].forEach((x: any) => {
+          if (!x || used.has(x.team_id) || lastByTeam.get(x.team_id)?.id !== m.id) return;
+          const t = toTeam(x.teams);
+          if (t) out.push({ rank: next++, team: t });
+          used.add(x.team_id);
+        });
+      });
+
+    // Equipos que no jugaron ninguna fase final: van después, según la tabla de la fase regular.
+    const inKnockout = new Set<string>();
+    all.forEach((m: any) => (m.match_teams ?? []).forEach((mt: any) => inKnockout.add(mt.team_id)));
+    (standings as any[])
+      .filter((r: any) => r.category_id === categoryId && !inKnockout.has(r.team_id))
+      .sort((a: any, b: any) => a.rank - b.rank)
+      .forEach((r: any) => {
+        const t = toTeam(r.teams);
+        if (t) out.push({ rank: next++, team: t });
+      });
+
+    return out.sort((a, b) => a.rank - b.rank);
+  };
+
   const teamLogoByName = (categoryId: string, name?: string) => {
     if (!name) return null;
     const t: any = (teamsList as any[]).find((x: any) => x.category_id === categoryId && x.name === name);
@@ -217,6 +291,7 @@ export default function Podium() {
                   const { first, second, third, finished } = getPodium(cat.id);
                   const mvpInfo = getMvpInfo(cat.id, finished);
                   const defenseInfo = getDefenseInfo(cat.id, finished);
+                  const rest = getRest(cat.id);
                   return (
                     <Card key={cat.id}>
                       <CardHeader className="pb-2">
@@ -228,6 +303,20 @@ export default function Podium() {
                           <PodiumSpot rank={1} team={first} />
                           <PodiumSpot rank={3} team={third} />
                         </div>
+                        {rest.length > 0 && (
+                          <div className="pt-4 border-t">
+                            <div className="text-xs font-display uppercase tracking-wide text-muted-foreground mb-2">Posiciones finales (4° en adelante)</div>
+                            <ul className="space-y-1.5">
+                              {rest.map((r) => (
+                                <li key={r.rank} className="flex items-center gap-3 text-sm sm:text-base">
+                                  <span className="w-7 text-center font-display font-bold text-muted-foreground">{r.rank}°</span>
+                                  <TeamShield name={r.team.name} logo={r.team.logo} className="h-8 w-8 text-xs shrink-0" />
+                                  <span className="font-semibold">{r.team.name}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                         <div className="grid gap-4 sm:grid-cols-2 pt-4 border-t">
                           <AwardLine emoji="🏅" label="MVP" info={mvpInfo} />
                           <AwardLine emoji="🛡️" label="Valla Menos Vencida" info={defenseInfo} />
