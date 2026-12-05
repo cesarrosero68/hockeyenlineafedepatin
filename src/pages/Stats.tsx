@@ -17,6 +17,13 @@ import { Star, Target, Crosshair, Shield } from "lucide-react";
 import { useTournament } from "@/contexts/TournamentContext";
 import TeamShield from "@/components/home/TeamShield";
 
+// Partidos que NO cuentan para las estadisticas generales (goles, asistencias, puntos y
+// valla menos vencida). Regla: en una categoria donde no todos los equipos juegan la misma
+// cantidad de partidos, el partido extra no se cuenta. El partido se sigue mostrando en
+// Programacion y en Posiciones; solo se excluye de esta pagina.
+//  - Copa 2026-II, Sub-8: playoff 4° vs 5° (Rabbits Azul vs AVS-Rabbits, 22-nov-2026)
+const EXCLUDED_MATCH_IDS = new Set<string>(["88f2dd0d-1847-4d5c-a773-f710e8965dff"]);
+
 export default function Stats() {
   const { viewedTournamentId } = useTournament();
   const [selectedDivision, setSelectedDivision] = useState<string>("");
@@ -66,7 +73,7 @@ export default function Stats() {
         .in("matches.category_id", categoryIds);
       if (viewedTournamentId) q = q.eq("matches.tournament_id", viewedTournamentId);
       const { data } = await q;
-      return data ?? [];
+      return (data ?? []).filter((e: any) => !EXCLUDED_MATCH_IDS.has(e.match_id));
     },
     enabled: categories.length > 0,
     staleTime: 2 * 60_000,
@@ -85,7 +92,7 @@ export default function Stats() {
         .in("matches.status", ["closed", "locked"]);
       if (viewedTournamentId) q = q.eq("matches.tournament_id", viewedTournamentId);
       const { data } = await q;
-      return data ?? [];
+      return (data ?? []).filter((mt: any) => !EXCLUDED_MATCH_IDS.has(mt.match_id));
     },
     enabled: categories.length > 0,
     staleTime: 2 * 60_000,
